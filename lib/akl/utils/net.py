@@ -122,6 +122,70 @@ def download_img(img_url, file_path: io.FileName, url_log=None):
     except Exception:
         logger.exception('(Exception) In download_img(), disk code.')
 
+
+def download_img_strict(img_url, file_path: io.FileName, url_log=None):
+    """Download bytes to a new native staging file.
+
+    The destination must not exist. Failed writes remove only the
+    file created by this invocation. Existing files are never opened
+    for writing. The caller owns publication and cancellation.
+    """
+    import os
+
+    destination = file_path.path_tr
+
+    if not os.path.isabs(destination):
+        raise ValueError("Strict download requires a native staging path.")
+
+    if os.path.lexists(destination):
+        raise FileExistsError("Staging destination already exists.")
+
+    file_data, http_code = get_URL(
+        img_url,
+        url_log=url_log,
+        verify_ssl=True,
+        content_type=ContentType.BYTES
+    )
+
+    if http_code != 200:
+        raise IOError("Artwork HTTP download failed.")
+
+    if not isinstance(file_data, bytes) or not file_data:
+        raise ValueError("Artwork download returned no valid bytes.")
+
+    created = False
+
+    try:
+        with open(destination, "xb") as handle:
+            created = True
+
+            written = handle.write(file_data)
+
+            if written != len(file_data):
+                raise IOError("Incomplete artwork write.")
+
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        if os.path.getsize(destination) != len(file_data):
+            raise IOError("Artwork size verification failed.")
+
+        with open(destination, "rb") as handle:
+            if handle.read() != file_data:
+                raise IOError("Artwork content verification failed.")
+
+    except BaseException:
+        if created:
+            try:
+                os.unlink(destination)
+            except OSError:
+                logger.warning(
+                    "Strict artwork staging cleanup failed."
+                )
+        raise
+
+    return file_path
+
 #
 # User agent is fixed and defined in global var USER_AGENT
 #

@@ -49,12 +49,58 @@ def client_get_rom(host: str, port: int, rom_id: str) -> ROMObj:
 
 def client_get_roms_in_source(host: str, port: int, source_id: str) -> typing.List[ROMObj]:
     uri = f'http://{host}:{port}/query/source/roms/?id={source_id}'
-    rom_data = net.get_URL_as_json(uri)
+    rom_data, http_code = net.get_URL(
+        uri, content_type=net.ContentType.JSON
+    )
+
+    if http_code != 200:
+        raise RuntimeError(
+            'Failed to retrieve ROM inventory for source {} (HTTP {})'.format(
+                source_id, http_code
+            )
+        )
+
+    if not isinstance(rom_data, list):
+        raise ValueError(
+            'Invalid ROM inventory response for source {}: expected list'.format(
+                source_id
+            )
+        )
+
     if VERBOSE:
         logger.debug(rom_data)
+
     roms = []
-    for rom_entry in rom_data:
+    seen_ids = set()
+
+    for index, rom_entry in enumerate(rom_data):
+        if not isinstance(rom_entry, dict):
+            raise ValueError(
+                'Invalid ROM inventory entry at index {}'.format(index)
+            )
+
+        rom_id = rom_entry.get('id')
+        if not isinstance(rom_id, str) or not rom_id.strip():
+            raise ValueError(
+                'Missing or invalid ROM ID at index {}'.format(index)
+            )
+
+        if rom_id in seen_ids:
+            raise ValueError(
+                'Duplicate ROM ID in inventory: {}'.format(rom_id)
+            )
+
+        scanned_by_id = rom_entry.get('scanned_by_id')
+        if scanned_by_id != source_id:
+            raise ValueError(
+                'ROM {} belongs to source {}, expected {}'.format(
+                    rom_id, scanned_by_id, source_id
+                )
+            )
+
+        seen_ids.add(rom_id)
         roms.append(ROMObj(rom_entry))
+
     return roms
 
 
@@ -347,7 +393,7 @@ class ROMObj(MetaDataObj):
         item_plot = xml_doc.find('plot')
         item_trailer = xml_doc.find('trailer')
         item_developer = xml_doc.find('developer')
-        if not item_developer:
+        if item_developer is None:
             item_developer = xml_doc.find('publisher')
         
         if item_title is not None:
@@ -392,3 +438,140 @@ class ROMObj(MetaDataObj):
             'asset_paths': {},
             'tags': []
         }
+
+
+def client_get_bulk_scrape_roms(
+        host: str,
+        port: int,
+        session_id: str) -> typing.List[ROMObj]:
+    """Retrieve the authorized inventory for a running bulk session."""
+
+    from urllib.parse import urlencode
+
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("A valid bulk session ID is required.")
+
+    query = urlencode({"id": session_id})
+
+    uri = (
+        f"http://{host}:{port}/query/bulk/roms/?{query}"
+    )
+
+    rom_data, code = net.get_URL(
+        uri,
+        content_type=net.ContentType.JSON
+    )
+
+    if code != 200:
+        raise RuntimeError(
+            f"Bulk ROM retrieval failed (HTTP {code})."
+        )
+
+    if not isinstance(rom_data, list):
+        raise RuntimeError(
+            "Invalid bulk ROM inventory response."
+        )
+
+    if not all(isinstance(item, dict) for item in rom_data):
+        raise RuntimeError(
+            "Invalid ROM entry in bulk inventory."
+        )
+
+    return [ROMObj(item) for item in rom_data]
+
+
+def client_post_bulk_scraped_roms(
+        host: str,
+        port: int,
+        session_id: str,
+        scraper_id: str,
+        roms: list, pending_artwork=None,
+        retrieval_diagnostics=None) -> bool:
+    """Submit results to the dedicated persistent bulk endpoint."""
+
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("A valid bulk session ID is required.")
+
+    if not isinstance(scraper_id, str) or not scraper_id.strip():
+        raise ValueError("A valid scraper ID is required.")
+
+    if not isinstance(roms, list):
+        raise ValueError("Bulk results must be a list.")
+
+    if not all(isinstance(item, dict) for item in roms):
+        raise ValueError("Bulk results must contain ROM dictionaries.")
+
+    uri = f"http://{host}:{port}/store/bulk/roms/updated"
+
+    payload = {
+        "session_id": session_id,
+        "scraper_id": scraper_id,
+        "roms": roms,
+    }
+
+    if pending_artwork is not None:
+        if not isinstance(pending_artwork, list):
+            raise ValueError("Invalid pending bulk artwork inventory.")
+
+        required_fields = {
+            "rom_id",
+            "asset_id",
+            "original_path",
+            "final_path",
+            "temporary_path",
+        }
+
+        seen_artwork = set()
+
+        for item in pending_artwork:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid pending artwork record.")
+
+            if set(item) != required_fields:
+                raise ValueError("Unexpected pending artwork fields.")
+
+            for field in required_fields:
+                if not isinstance(item[field], str):
+                    raise ValueError("Invalid pending artwork value.")
+
+                if field != "original_path" and not item[field].strip():
+                    raise ValueError("Missing pending artwork value.")
+
+            identity = (
+                item["rom_id"],
+                item["asset_id"],
+            )
+
+            if identity in seen_artwork:
+                raise ValueError("Duplicate pending artwork record.")
+
+            seen_artwork.add(identity)
+
+        if pending_artwork:
+            payload["pending_artwork"] = pending_artwork
+
+    if retrieval_diagnostics is not None:
+        # Optional reporting information is never storage authority.
+        # Invalid reporting information must not block valid results.
+        if (
+            isinstance(retrieval_diagnostics, dict)
+            and set(retrieval_diagnostics) == {
+                "error_rom_ids", "no_match_rom_ids"
+            }
+            and all(
+                isinstance(values, list)
+                and all(
+                    isinstance(value, str) and value.strip()
+                    for value in values
+                )
+                for values in retrieval_diagnostics.values()
+            )
+        ):
+            payload["retrieval_diagnostics"] = {
+                key: sorted(set(values))
+                for key, values in retrieval_diagnostics.items()
+            }
+
+    response_data, code = net.post_JSON_URL(uri, payload)
+
+    return code == 200

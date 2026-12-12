@@ -212,15 +212,48 @@ class ScannerStrategyABC(object):
         if not is_stored:
             kodi.notify_error('Failed to store scanner settings')
      
-    def store_scanned_roms(self):
+    def store_scanned_roms(self, scan_operation_id=None):
+        if scan_operation_id is not None:
+            if not isinstance(scan_operation_id, str) or not scan_operation_id.strip():
+                raise ValueError('Invalid scan operation ID.')
+
         roms = [*(r.get_data_dic() for r in self.scanned_roms)]
         post_data = {
             'source_id': self.source_id,
             'roms': roms
         }
+
+        if scan_operation_id is not None:
+            post_data['scan_operation_id'] = scan_operation_id
+
         is_stored = api.client_post_scanned_roms(self.webservice_host, self.webservice_port, post_data)
         if not is_stored:
             kodi.notify_error('Failed to store scanned ROMs')
+
+    def report_scan_failure(self, scan_operation_id):
+        """Report a failed tracked scan without submitting ROM changes."""
+        if not isinstance(scan_operation_id, str) or not scan_operation_id.strip():
+            raise ValueError('A valid scan operation ID is required.')
+
+        post_data = {
+            'source_id': self.source_id,
+            'roms': None,
+            'scan_operation_id': scan_operation_id
+        }
+
+        is_reported = api.client_post_scanned_roms(
+            self.webservice_host,
+            self.webservice_port,
+            post_data
+        )
+
+        if not is_reported:
+            logger.warning(
+                'Failed to report scanner failure for source "%s".',
+                self.source_id
+            )
+
+        return is_reported
 
     def remove_dead_roms(self):
         dead_rom_ids = [*(r.get_id() for r in self.marked_dead_roms)]
@@ -331,7 +364,12 @@ class RomScannerStrategy(ScannerStrategyABC):
             roms = api.client_get_roms_in_source(self.webservice_host, self.webservice_port, self.source_id)
         except Exception:
             logger.exception('Failure retrieving existing ROMs')
-            roms = []
+            self.scanned_roms = []
+            self.marked_dead_roms = []
+            launcher_report.write('ERROR: Failed to retrieve existing ROMs. Scan aborted.')
+            launcher_report.close()
+            kodi.notify_warn('Unable to retrieve existing games. Scan aborted; games preserved.')
+            return False
         
         num_roms = len(roms)
         launcher_report.write(f'{num_roms} ROMs currently in database for this source.')
@@ -357,9 +395,17 @@ class RomScannerStrategy(ScannerStrategyABC):
         # List has candidates. List already sorted alphabetically.
         candidates = sorted(candidates, key=lambda c: c.get_sort_value())
         new_roms = self._processFoundItems(candidates, roms, launcher_report)
+
+        if new_roms is None:
+            logger.warning('ROM scan canceled or aborted during candidate processing.')
+            self.scanned_roms = []
+            self.marked_dead_roms = []
+            launcher_report.close()
+            return False
         
         if not new_roms and not dead_roms and roms:
-            return
+            launcher_report.close()
+            return True
 
         num_new_roms = len(new_roms)
         roms = roms + new_roms
@@ -379,7 +425,7 @@ class RomScannerStrategy(ScannerStrategyABC):
                     'No ROMs found! Make sure ROM set directory and file extensions are correct.'
                 )
 
-            return
+            return True
         
         if num_new_roms == 0:
             kodi.notify(f'Added no new ROMs. ROM set has {len(roms)} ROMs')
@@ -389,6 +435,7 @@ class RomScannerStrategy(ScannerStrategyABC):
         # --- Close ROM scanner report file ---
         launcher_report.write('*** END of the ROM scanner report ***')
         launcher_report.close()
+        return True
 
     def cleanup(self):
         launcher_report = report.FileReporter(self.reports_dir, self.get_name(), report.LogReporter())

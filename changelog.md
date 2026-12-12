@@ -1,3 +1,20 @@
+## 1.4.6
+
+- Added shared bulk scraper execution and result submission support.
+- Added tracked scanner and system scraper operation support.
+- Added transactional artwork staging for standard and bulk scraping.
+- Added structural media validation and safer artwork download handling.
+- Added SMB artwork staging for supported standard scraping operations.
+- Added local NFO and artwork discovery for bulk scraping.
+- Improved scraper disk cache reliability and platform isolation.
+- Improved handling of corrupt scraper caches.
+- Added Select All and Select None support to selection dialogs.
+- Improved progress dialog cancellation handling.
+- Added Nintendo Switch 2 platform definitions and supported file extensions.
+- Corrected NFO developer and publisher fallback handling.
+- Improved validation of ROM inventory responses.
+- Updated shared infrastructure for AKL Revival 1.7.12.
+
 ## 1.4.5
 
 - Updated AKL Revival release branding and metadata.

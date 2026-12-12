@@ -466,36 +466,98 @@ class MultiSelectDialog(object):
     def __init__(self):
         self.dialog = xbmcgui.Dialog()
 
-    def select(self, title: str, options_odict: collections.OrderedDict, preselected=None, use_details: bool = False):
-        preselected_indices = []
+    def select(
+        self,
+        title: str,
+        options_odict: collections.OrderedDict,
+        preselected=None,
+        use_details: bool = False,
+        allow_select_all_none: bool = False
+    ):
+        keys = list(options_odict.keys())
+        values = list(options_odict.values())
 
-        if preselected is not None and len(preselected) > 0:
-            for preselect in preselected:
-                preselected_value = options_odict[preselect]
-                preselected_indices.append(
-                    list(options_odict.values()).index(preselected_value)
-                )
+        selected_keys = [
+            key for key in keys
+            if preselected is not None
+            and key in preselected
+        ]
 
-        # --- Execute select dialog menu logic ---
-        selection = self.dialog.multiselect(
-            title,
-            [v for v in options_odict.values()],
-            useDetails=use_details,
-            preselect=preselected_indices
-        )
-
-        if selection is None:
-            return None
-        if len(selection) == 0:
-            return []
-
-        selected_keys = []
-        for selected in selection:
-            selected_keys.append(
-                list(options_odict.keys())[selected]
+        if not allow_select_all_none or not keys:
+            selection = self.dialog.multiselect(
+                title,
+                values,
+                useDetails=use_details,
+                preselect=[
+                    keys.index(key)
+                    for key in selected_keys
+                ]
             )
 
-        return selected_keys
+            if selection is None:
+                return None
+
+            return [
+                keys[index]
+                for index in selection
+            ]
+
+        # Native Kodi multiselect returns its choices
+        # only when the user confirms the dialog.
+        # Shortcut rows are never returned as asset
+        # or metadata identifiers.
+        shared_addon = xbmcaddon.Addon("script.module.akl")
+
+        select_all_label = shared_addon.getLocalizedString(42509)
+        select_none_label = shared_addon.getLocalizedString(42510)
+
+        if use_details:
+            shortcut_rows = [
+                xbmcgui.ListItem(label=select_all_label),
+                xbmcgui.ListItem(label=select_none_label),
+            ]
+        else:
+            shortcut_rows = [
+                select_all_label,
+                select_none_label,
+            ]
+
+        dialog_values = shortcut_rows + values
+
+        while True:
+            selection = self.dialog.multiselect(
+                title,
+                dialog_values,
+                useDetails=use_details,
+                preselect=[
+                    keys.index(key) + 2
+                    for key in selected_keys
+                ]
+            )
+
+            if selection is None:
+                return None
+
+            if 0 in selection and 1 in selection:
+                self.dialog.ok(
+                    title,
+                    shared_addon.getLocalizedString(42511)
+                )
+                continue
+
+            if 0 in selection:
+                selected_keys = list(keys)
+                continue
+
+            if 1 in selection:
+                selected_keys = []
+                continue
+
+            return [
+                keys[index - 2]
+                for index in selection
+                if 2 <= index < len(dialog_values)
+            ]
 
 
 # Progress dialog that can be closed and reopened.
@@ -547,25 +609,31 @@ class ProgressDialog(object):
         self.progressDialog.update(self.progress, self.message)
 
     def isCanceled(self):
-        # If the user pressed the cancel button before then return it now.
+        # Preserve cancellation even while the Kodi dialog is closed.
         if self.flag_dialog_canceled:
             return True
-        else:
+
+        if self.dialog_active:
             self.flag_dialog_canceled = self.progressDialog.iscanceled()
-            return self.flag_dialog_canceled
+
+        return self.flag_dialog_canceled
 
     def cancel(self):
         self.flag_dialog_canceled = True
 
     def close(self):
-        # Before closing the dialog check if the user pressed the Cancel button and remember
-        # the user decision.
-        if self.progressDialog.iscanceled():
-            self.flag_dialog_canceled = True
+        if not self.dialog_active:
+            return
+
+        # Remember cancellation before closing the active Kodi dialog.
+        self.isCanceled()
         self.progressDialog.close()
         self.dialog_active = False
 
     def endProgress(self):
+        if not self.dialog_active:
+            return
+
         # Before closing the dialog check if the user pressed the Cancel button and remember
         # the user decision.
         if self.progressDialog.iscanceled():

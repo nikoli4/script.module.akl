@@ -45,3 +45,19 @@ msgstr "domain"
 msgctxt "#42508"
 msgid "Launcher"
 msgstr "domain"
+
+############################
+# Multiselect dialog shortcuts
+############################
+
+msgctxt "#42509"
+msgid "Select All (Press OK to apply)"
+msgstr ""
+
+msgctxt "#42510"
+msgid "Select None (Press OK to apply)"
+msgstr ""
+
+msgctxt "#42511"
+msgid "Please choose either Select All or Select None, not both."
+msgstr ""

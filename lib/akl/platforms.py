@@ -346,6 +346,8 @@ AKL_platforms = [
         DAT_NOINTRO, 'Nintendo - Sufami Turbo'),
     Platform('Nintendo Switch', 'nintendo-switch', 'switch', None, '4971', '203', None, '124', DAT_NONE, 
              default_box_size=constants.BOX_SIZE_SLIM),
+    Platform('Nintendo Switch 2', 'nintendo-switch2', 'switch2', None, '5021', None, '296', None, DAT_NONE,
+             default_box_size=constants.BOX_SIZE_SLIM),
     Platform('Nintendo Virtual Boy', 'nintendo-vb', 'vb', None, '4918', '38', '11', '83',
         DAT_NOINTRO, 'Nintendo - Virtual Boy'),
     # No-Intro has some DATs for Wii and Wii U with tags Digital, CDN and WAD.
@@ -589,6 +591,7 @@ def emudata_get_platform_extensions(platform_name: str) -> str:
         'wii':       'iso|wbfs|rvz|gcz|ciso',
         'wiiu':      'wud|wux|wua|rpx',
         'switch':    'xci|nsp|nro',
+        'switch2':   'xci|nsp',
 
         # Sega
         '32x':        '32x|zip',
