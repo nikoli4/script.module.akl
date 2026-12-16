@@ -13,6 +13,7 @@
 - Added Nintendo Switch 2 platform definitions and supported file extensions.
 - Corrected NFO developer and publisher fallback handling.
 - Improved validation of ROM inventory responses.
+- Added shared PlayStation 3 ROM path recognition for canonical EBOOT.BIN launch paths, supplemental content and unrelated BIN files.
 - Updated shared infrastructure for AKL Revival 1.7.12.
 
 ## 1.4.5
